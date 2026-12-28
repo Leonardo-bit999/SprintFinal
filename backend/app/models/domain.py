@@ -202,9 +202,9 @@ class Message(Base):
         nullable=False,
     )
 
-    sources: Mapped[list | None] = mapped_column(
-        JSONB,
-        nullable=True,
+    sources: Mapped[dict | list | None] = mapped_column(
+    JSONB,
+    nullable=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
