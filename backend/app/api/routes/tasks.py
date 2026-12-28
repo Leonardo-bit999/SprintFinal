@@ -223,6 +223,45 @@ def list_document_tasks(
     return tasks
 
 
+@router.delete(
+    "/{task_id}",
+    status_code=204,
+)
+def delete_task(
+    task_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Descarta uma tarefa do checklist."""
+
+    task = db.scalar(
+        select(Task).where(
+            Task.id == task_id,
+            Task.user_id == current_user.id,
+        )
+    )
+
+    if task is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Tarefa não encontrada.",
+        )
+
+    try:
+        db.delete(task)
+        db.commit()
+
+    except SQLAlchemyError as error:
+        db.rollback()
+
+        logger.exception("Erro ao excluir tarefa %s", task_id)
+
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível excluir a tarefa.",
+        ) from error
+
+
 @router.patch(
     "/{task_id}",
     response_model=TaskResponse,

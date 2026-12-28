@@ -28,6 +28,15 @@ def normalize_text(value: str) -> str:
     return " ".join(normalized.casefold().split())
 
 
+def strip_accents(value: str) -> str:
+    """Remove acentos (ex.: 'março' vira 'marco')."""
+
+    decomposed = unicodedata.normalize("NFKD", value)
+    return "".join(
+        char for char in decomposed if not unicodedata.combining(char)
+    )
+
+
 def parse_due_date(value: str | None) -> datetime | None:
     """
     Converte datas explícitas para datetime.
@@ -88,12 +97,13 @@ def parse_due_date(value: str | None) -> datetime | None:
         except ValueError:
             continue
 
-    # Data por extenso: 10 de janeiro de 2027.
-    normalized = normalize_text(raw)
+    # Data por extenso: 10 de janeiro de 2027 (aceita "março" e "1º").
+    # Os acentos são removidos antes, senão "março" nunca seria reconhecido.
+    normalized = strip_accents(normalize_text(raw))
 
     match = re.fullmatch(
         r"(?:dia\s+|em\s+)?"
-        r"(\d{1,2})\s+de\s+"
+        r"(\d{1,2})[º°o]?\s+de\s+"
         r"([a-z]+)\s+de\s+"
         r"(\d{4})",
         normalized,

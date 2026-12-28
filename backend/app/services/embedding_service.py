@@ -11,8 +11,8 @@ from app.core.config import settings
 
 
 # Controle de consumo da API
-BATCH_SIZE = 4
-BATCH_PAUSE_SECONDS = 10
+BATCH_SIZE = settings.embedding_batch_size
+BATCH_PAUSE_SECONDS = settings.embedding_batch_pause_seconds
 MAX_ATTEMPTS = 3
 
 

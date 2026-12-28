@@ -1,20 +1,16 @@
-import uuid
 import logging
-
-logger = logging.getLogger(__name__)
-
+import uuid
 from typing import Annotated
-from app.core.config import settings
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     File,
     HTTPException,
     UploadFile,
     status,
 )
-
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -22,37 +18,21 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user
 from app.database.connection import get_db
 from app.models.document import Document
+from app.models.domain import DocumentAnalysis
 from app.models.user import User
-
+from app.schemas.analysis import DocumentAnalysisResponse
 from app.services.pdf_service import (
     MAX_PDF_SIZE,
     PDFProcessingError,
     extract_pdf_pages,
 )
-
-from app.services.storage_service import (
-    save_pdf,
-    delete_pdf,
+from app.services.processing_service import (
+    is_stale_processing,
+    process_document,
 )
+from app.services.storage_service import delete_pdf, save_pdf
 
-from sqlalchemy import delete
-
-from app.models.domain import DocumentAnalysis, DocumentChunk
-
-from app.services.storage_service import read_pdf
-
-from app.services.analysis_service import (
-    analyze_edital,
-    build_document_chunks,
-    GeminiAnalysisError,
-)
-
-from app.services.embedding_service import (
-    embed_texts,
-    EmbeddingServiceError,
-)
-
-from app.schemas.analysis import DocumentAnalysisResult
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/documents",
@@ -60,9 +40,47 @@ router = APIRouter(
 )
 
 
+def serialize_document(document: Document) -> dict:
+    """Formato de documento usado por todas as rotas."""
+
+    return {
+        "id": str(document.id),
+        "title": document.title,
+        "original_filename": document.original_filename,
+        "file_size": document.file_size,
+        "page_count": document.page_count,
+        "processing_status": document.processing_status,
+        "created_at": document.created_at.isoformat(),
+    }
+
+
+def get_owned_document(
+    db: Session,
+    document_id: uuid.UUID,
+    user: User,
+) -> Document:
+    """Busca um documento do usuário; 404 se não existir ou for de outro."""
+
+    document = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.user_id == user.id,
+        )
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Documento não encontrado.",
+        )
+
+    return document
+
+
 @router.post("/preview")
 async def preview_document(
-    file: Annotated[UploadFile, File()]
+    file: Annotated[UploadFile, File()],
+    current_user: User = Depends(get_current_user),
 ):
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
@@ -152,13 +170,7 @@ async def upload_document(
         db.refresh(document)
 
         return {
-            "id": str(document.id),
-            "title": document.title,
-            "original_filename": document.original_filename,
-            "file_size": document.file_size,
-            "page_count": document.page_count,
-            "processing_status": document.processing_status,
-            "created_at": document.created_at.isoformat(),
+            **serialize_document(document),
             "message": "Documento enviado e armazenado com sucesso.",
         }
 
@@ -203,206 +215,138 @@ def list_documents(
         .order_by(Document.created_at.desc())
     ).all()
 
-    return [
-        {
-            "id": str(document.id),
-            "title": document.title,
-            "original_filename": document.original_filename,
-            "file_size": document.file_size,
-            "page_count": document.page_count,
-            "processing_status": document.processing_status,
-            "created_at": document.created_at.isoformat(),
-        }
-        for document in documents
-    ]
+    return [serialize_document(document) for document in documents]
 
-@router.post("/{document_id}/analyze")
-def analyze_document(
+
+@router.get("/{document_id}")
+def get_document(
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Busca somente documentos pertencentes ao usuário autenticado.
-    document = db.scalar(
-        select(Document).where(
-            Document.id == document_id,
-            Document.user_id == current_user.id,
+    """Dados e status de um documento (usado para acompanhar a análise)."""
+
+    return serialize_document(
+        get_owned_document(db, document_id, current_user)
+    )
+
+
+@router.get(
+    "/{document_id}/analysis",
+    response_model=DocumentAnalysisResponse,
+)
+def get_document_analysis(
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Devolve a análise já salva, sem chamar a IA."""
+
+    document = get_owned_document(db, document_id, current_user)
+
+    analysis = db.scalar(
+        select(DocumentAnalysis).where(
+            DocumentAnalysis.document_id == document.id,
+            DocumentAnalysis.analysis_status == "completed",
         )
     )
 
-    if document is None:
+    if analysis is None or not analysis.extracted_data:
         raise HTTPException(
             status_code=404,
-            detail="Documento não encontrado.",
+            detail="Este documento ainda não foi analisado.",
         )
+
+    return {
+        "document_id": document.id,
+        "model_used": analysis.model_used,
+        "created_at": analysis.created_at,
+        "analysis": analysis.extracted_data,
+    }
+
+
+@router.post(
+    "/{document_id}/analyze",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def analyze_document(
+    document_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Agenda a análise e responde na hora.
+
+    O processamento leva minutos. Consulte GET /documents/{id} até o
+    campo processing_status virar "completed" ou "error".
+    """
+
+    document = get_owned_document(db, document_id, current_user)
+
+    if (
+        document.processing_status == "processing"
+        and not is_stale_processing(document)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Este documento já está sendo analisado.",
+        )
+
+    document.processing_status = "processing"
+    db.commit()
+
+    background_tasks.add_task(process_document, document.id)
+
+    return {
+        "document_id": str(document.id),
+        "processing_status": "processing",
+        "message": (
+            "Análise iniciada. Acompanhe o andamento pelo status "
+            "do documento."
+        ),
+    }
+
+
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_document(
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Exclui o documento e tudo que depende dele (direito de exclusão)."""
+
+    document = get_owned_document(db, document_id, current_user)
+
+    if (
+        document.processing_status == "processing"
+        and not is_stale_processing(document)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Aguarde o fim da análise para excluir o documento.",
+        )
+
+    storage_key = document.storage_path
 
     try:
-        document.processing_status = "processing"
+        # Análise, trechos, conversas e tarefas saem em cascata (FK).
+        db.delete(document)
         db.commit()
 
-        # Recupera o arquivo armazenado.
-        pdf_bytes = read_pdf(document.storage_path)
-
-        # Extrai novamente o texto e preserva as páginas.
-        pages = extract_pdf_pages(pdf_bytes)
-
-        # Verifica se já existe uma análise concluída.
-        analysis = db.scalar(
-            select(DocumentAnalysis).where(
-                DocumentAnalysis.document_id == document.id
-            )
-        )
-
-        if (
-            analysis is not None
-            and analysis.analysis_status == "completed"
-            and analysis.extracted_data
-        ):
-            # Reaproveita a análise salva, evitando nova chamada ao Gemini.
-            logger.info(
-                "Reutilizando análise existente do documento %s",
-                document_id,
-            )
-
-            analysis_result = DocumentAnalysisResult.model_validate(
-                analysis.extracted_data
-            )
-
-        else:
-            # Ainda não existe análise concluída: chama o Gemini.
-            logger.info(
-                "Iniciando análise com Gemini para o documento %s",
-                document_id,
-            )
-
-            analysis_result = analyze_edital(pages)
-
-            extracted_data = analysis_result.model_dump(mode="json")
-
-            # Salva a análise ANTES de gerar os embeddings.
-            if analysis is None:
-                analysis = DocumentAnalysis(
-                    document_id=document.id,
-                    summary=analysis_result.summary,
-                    extracted_data=extracted_data,
-                    analysis_status="completed",
-                    model_used=settings.gemini_model,
-                )
-
-                db.add(analysis)
-
-            else:
-                analysis.summary = analysis_result.summary
-                analysis.extracted_data = extracted_data
-                analysis.analysis_status = "completed"
-                analysis.model_used = settings.gemini_model
-
-            db.commit()
-
-            logger.info(
-                "Análise textual salva para o documento %s",
-                document_id,
-            )
-
-        # Divide o texto para utilização futura pelo RAG.
-        chunks = build_document_chunks(pages)
-
-        # Gera os embeddings.
-        chunk_embeddings = embed_texts(
-            [chunk["content"] for chunk in chunks],
-            task_type="RETRIEVAL_DOCUMENT",
-        )
-
-        if len(chunk_embeddings) != len(chunks):
-            raise EmbeddingServiceError(
-                "A quantidade de embeddings não corresponde "
-                "à quantidade de trechos do documento."
-            )
-
-        # Atualiza os trechos somente depois de gerar todos os embeddings.
-        db.execute(
-            delete(DocumentChunk).where(
-                DocumentChunk.document_id == document.id
-            )
-        )
-
-        db.add_all([
-            DocumentChunk(
-                document_id=document.id,
-                chunk_index=index,
-                content=chunk["content"],
-                page_start=chunk["page_start"],
-                page_end=chunk["page_end"],
-                embedding=chunk_embeddings[index],
-            )
-            for index, chunk in enumerate(chunks)
-        ])
-
-        # Marca o documento como concluído.
-        document.processing_status = "completed"
-
-        db.commit()
-
-        return {
-            "document_id": str(document.id),
-            "processing_status": document.processing_status,
-            "analysis": analysis_result.model_dump(mode="json"),
-            "chunks_created": len(chunks),
-            "message": "Edital analisado com sucesso.",
-        }
-
-    except GeminiAnalysisError as error:
+    except SQLAlchemyError as error:
         db.rollback()
-
-        document.processing_status = "error"
-        db.commit()
-
-        raise HTTPException(
-            status_code=502,
-            detail=str(error),
-        ) from error
-
-    except PDFProcessingError as error:
-        db.rollback()
-
-        document.processing_status = "error"
-        db.commit()
-
-        raise HTTPException(
-            status_code=422,
-            detail=str(error),
-        ) from error
-
-    except EmbeddingServiceError as error:
-        db.rollback()
-
-        # A análise textual já foi salva e será preservada.
-        document.processing_status = "error"
-        db.commit()
-
-        logger.warning(
-            "Falha nos embeddings do documento %s: %s",
-            document_id,
-            error,
-        )
+        logger.exception("Erro ao excluir o documento %s", document_id)
 
         raise HTTPException(
             status_code=503,
-            detail=str(error),
+            detail="Não foi possível excluir o documento.",
         ) from error
 
-    except Exception as error:
-        logger.exception(
-            "Erro inesperado ao analisar documento %s",
-            document_id,
+    # Só apaga o PDF depois de o banco confirmar a exclusão.
+    try:
+        delete_pdf(storage_key)
+    except Exception:
+        logger.warning(
+            "O PDF %s não pôde ser removido do armazenamento.",
+            storage_key,
         )
-
-        db.rollback()
-
-        document.processing_status = "error"
-        db.commit()
-
-        raise HTTPException(
-            status_code=500,
-            detail="Erro interno ao processar o edital.",
-        ) from error

@@ -32,5 +32,21 @@ class Settings(BaseSettings):
     r2_secret_access_key: str | None = None
     r2_bucket_name: str | None = None
 
+    # Endereços do frontend autorizados a chamar a API (separados por vírgula).
+    # Em produção, coloque aqui a URL do frontend publicado.
+    cors_origins: str = "http://localhost:4200"
+
+    # Controle de consumo da API de embeddings (ajuste pelo .env se precisar).
+    embedding_batch_size: int = 4
+    embedding_batch_pause_seconds: int = 10
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [
+            origin.strip()
+            for origin in self.cors_origins.split(",")
+            if origin.strip()
+        ]
+
 
 settings = Settings()

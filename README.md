@@ -1,62 +1,114 @@
 # Edital Inteligente
 
-Aplicação web que lê um edital em PDF e o transforma em um plano de ação verificável: resumo, prazos, conteúdo da prova e perguntas, tudo com a página de origem.
+Aplicação web que lê editais em PDF e entrega o que o candidato precisa:
+resumo estruturado, prazos, documentos exigidos, checklist de tarefas e um
+assistente que responde com a **página de origem** de cada informação.
 
-- `frontend/`: Angular (ainda vazio)
-- `backend/`: FastAPI + PostgreSQL + Gemini
-- `docker-compose.yml`: PostgreSQL para desenvolvimento
+Projeto individual da Sprint 08 (Projeto Integrador: Desenvolvimento de
+Aplicação com IA), curso Ford Enter de IA Generativa.
 
-## Rodar o backend (passo a passo)
+> A IA é apoio. O edital oficial é sempre a fonte válida: confira as
+> informações importantes antes de agir.
 
-1. **Banco de dados** (Docker Desktop aberto), na raiz do projeto:
-   ```
-   docker compose up -d
-   docker compose ps          # o serviço "db" deve aparecer como healthy
-   ```
-2. **Ambiente Python**, dentro de `backend/`:
-   ```
-   python -m venv .venv
-   .venv\Scripts\activate          # Windows (Linux/Mac: source .venv/bin/activate)
-   pip install -r requirements.txt
-   copy .env.example .env          # Linux/Mac: cp .env.example .env
-   ```
-3. **Edite o `.env`**: cole a `GEMINI_API_KEY` e troque a `SECRET_KEY` por uma chave própria (o comando está no arquivo).
-4. **Suba a API**:
-   ```
-   uvicorn app.main:app --reload
-   ```
-   As tabelas são criadas sozinhas na primeira vez.
-5. Abra http://127.0.0.1:8000/docs e teste nesta ordem:
-   1. `POST /auth/register` (cadastro)
-   2. botão **Authorize** (e-mail no campo `username` + senha)
-   3. `POST /documents` (envie um edital em PDF)
-   4. `POST /documents/{id}/extrair` (gera o resumo com o Gemini; a segunda chamada vem do banco, sem gastar cota)
-   5. `GET /documents/{id}/extracao`
+## O que a aplicação faz
 
-## Rotas
-
-| Rota | O que faz |
-|---|---|
-| `POST /auth/register`, `POST /auth/login`, `GET /auth/me` | Cadastro, login (JWT) e dados do usuário |
-| `POST /documents` | Envia o PDF e guarda o texto de cada página |
-| `GET /documents`, `GET /documents/{id}`, `DELETE /documents/{id}` | Lista, detalha e exclui (só os seus) |
-| `GET /documents/{id}/paginas/{n}` | Texto de uma página (para mostrar o trecho citado) |
-| `POST /documents/{id}/extrair` | Resumo estruturado com IA e citações verificadas (`?refazer=true` força nova análise) |
-| `GET /documents/{id}/extracao` | Devolve a extração salva |
-| `GET /health`, `GET /health/db` | Verificações de funcionamento |
-
-## Testes
-
-```
-cd backend
-pytest
-```
-Os testes usam SQLite em memória e uma IA simulada: não precisam de Docker, internet nem chave.
+1. **Cadastro e login** (JWT). Cada usuário só acessa os próprios documentos.
+2. **Envio do PDF** (até 20 MB, com texto selecionável). O texto é extraído
+   por página com PyMuPDF.
+3. **Análise com Gemini** em segundo plano: resumo, objetivo, critérios,
+   documentos exigidos, datas, etapas e pontos de atenção, cada item com a
+   página de origem. O resultado é salvo e reaproveitado.
+4. **Chat com RAG**: o texto é dividido em trechos (1500 caracteres, com
+   sobreposição, sem cruzar páginas), transformado em embeddings e guardado
+   no PostgreSQL com pgvector. A pergunta recupera os trechos mais próximos.
+5. **Checklist**: documentos e prazos viram tarefas (sem duplicar) que o
+   usuário marca como concluídas ou descarta.
+6. **Dashboard** com documentos recentes e próximas tarefas.
+7. **Exclusão**: o usuário apaga o documento e tudo que depende dele,
+   inclusive o PDF armazenado.
 
 ## Decisões de projeto
 
-- **Sem banco vetorial:** o texto do edital, separado por página, vai inteiro ao Gemini (contexto longo). É mais simples; o custo é o limite de tamanho em editais muito grandes.
-- **A IA sugere, o código confere:** cada trecho citado é procurado no texto real do PDF. Se existir em outra página, a página é corrigida; se não existir, o item fica marcado como não verificado.
-- **Isolamento por usuário:** toda consulta filtra pelo dono; documento alheio responde 404.
-- **Só o texto é guardado:** o arquivo PDF original não é armazenado.
-- **Sem OCR:** PDFs escaneados ficam com status `erro` e uma mensagem clara.
+| Decisão | Motivo |
+|---|---|
+| O modelo só escolhe **números de fonte**; página e trecho vêm do banco | As citações não podem ser inventadas |
+| Instrução anti-injeção no prompt: o conteúdo do edital é dado, não ordem | Um PDF não pode mudar o comportamento do assistente |
+| Análise salva em JSONB e reaproveitada | Não gasta cota do Gemini repetindo o mesmo edital |
+| `/analyze` responde 202 e trabalha em segundo plano | A análise leva minutos; o frontend consulta `GET /documents/{id}` |
+| Embeddings só são gerados se ainda não existirem | Repetir após uma falha não gasta cota à toa |
+| Datas só viram `due_date` quando explícitas | Datas ambíguas ficam como texto, sem adivinhação |
+| Se o contexto é insuficiente, o chat diz que não encontrou | Evita resposta inventada |
+
+## Tecnologias
+
+FastAPI, SQLAlchemy 2, Alembic, PostgreSQL (Neon) com pgvector, Gemini
+(análise, chat e embeddings), PyMuPDF, JWT com argon2, Cloudflare R2
+(opcional). Frontend: Angular (em desenvolvimento).
+
+## Rodando localmente
+
+Pré-requisitos: Python 3.12+, uma conta no Neon e uma chave do Google AI
+Studio.
+
+```bash
+cd backend
+python -m venv .venv
+.venv\Scripts\activate          # Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+copy .env.example .env          # Linux/macOS: cp .env.example .env
+```
+
+Preencha o `.env` (veja os comentários no `.env.example`). No Neon, a
+extensão `vector` é criada pela primeira migração.
+
+```bash
+alembic upgrade head            # cria as tabelas
+uvicorn app.main:app --reload
+```
+
+Abra `http://127.0.0.1:8000/docs` para testar a API.
+
+## Rotas principais
+
+| Rota | Função |
+|---|---|
+| `POST /auth/register`, `POST /auth/login`, `GET /auth/me` | Conta e login (no login, o e-mail vai no campo `username`) |
+| `POST /documents/upload` | Envia o PDF |
+| `POST /documents/{id}/analyze` | Inicia a análise (202) |
+| `GET /documents/{id}` | Status: `pending`, `processing`, `completed`, `error` |
+| `GET /documents/{id}/analysis` | Análise salva |
+| `DELETE /documents/{id}` | Exclui documento, dados e PDF |
+| `POST /chat/conversations/...` | Conversas e mensagens com fontes |
+| `POST /tasks/documents/{id}/generate` | Gera o checklist |
+| `PATCH /tasks/{id}`, `DELETE /tasks/{id}` | Conclui ou descarta tarefa |
+| `GET /dashboard/summary` | Resumo do usuário |
+
+## Testes
+
+```bash
+cd backend
+pytest
+```
+
+Os testes não usam banco, internet nem a chave do Gemini. Cobrem segurança,
+leitura de PDF, divisão em trechos, datas, checklist, validação das fontes do
+chat, CORS e proteção das rotas. O fluxo completo com banco, pgvector e Gemini
+é verificado manualmente pelo `/docs`.
+
+## Publicação
+
+**Backend (Render)**: raiz `backend`; build `pip install -r requirements.txt`;
+início `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+Variáveis: as do `.env.example`, com `CORS_ORIGINS` apontando para a URL do
+frontend. O plano gratuito dorme por inatividade, e o disco local é
+apagado: use `STORAGE_BACKEND=r2` para manter os PDFs.
+
+**Frontend (Vercel)**: a URL da API vem da configuração de ambiente.
+
+## Privacidade e limites
+
+- Só PDFs com texto selecionável (sem OCR).
+- Não é aconselhamento jurídico.
+- Use editais públicos nos testes; não envie documentos com dados pessoais.
+- O usuário pode excluir seus documentos a qualquer momento.
+- O plano gratuito do Gemini limita o uso; a análise é salva para economizar.

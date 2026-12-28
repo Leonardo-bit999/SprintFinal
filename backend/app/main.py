@@ -1,5 +1,8 @@
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
+
+from app.core.config import settings
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -19,6 +22,15 @@ app = FastAPI(
     title="Edital Inteligente",
     description="API para análise e organização de editais com inteligência artificial.",
     version="1.0.0"
+)
+
+# Permite que o frontend (outro endereço) chame a API pelo navegador.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins_list,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 app.include_router(documents_router)
@@ -44,14 +56,10 @@ def health_check():
 @app.get("/db-check")
 def database_check(db: Session = Depends(get_db)):
     try:
-        database_name = db.execute(
-            text("SELECT current_database()")
-        ).scalar_one()
+        db.execute(text("SELECT 1"))
 
-        return {
-            "status": "connected",
-            "database": database_name
-        }
+        # Não expõe o nome do banco: a rota não exige login.
+        return {"status": "connected"}
 
     except SQLAlchemyError as error:
         print(f"Erro ao conectar ao banco de dados: {error!r}")

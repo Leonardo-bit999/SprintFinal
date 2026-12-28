@@ -1,3 +1,6 @@
+from datetime import datetime
+from uuid import UUID
+
 from pydantic import BaseModel, Field
 
 class RequirementItem(BaseModel):
@@ -57,3 +60,12 @@ class DocumentAnalysisResult(BaseModel):
     important_information: list[str] = Field(
         default_factory=list
     )
+
+
+class DocumentAnalysisResponse(BaseModel):
+    """Análise salva de um documento, como o frontend a recebe."""
+
+    document_id: UUID
+    model_used: str | None
+    created_at: datetime
+    analysis: DocumentAnalysisResult
