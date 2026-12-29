@@ -1,14 +1,15 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { ApiService } from '../core/api.service';
 import { DashboardSummary, Doc } from '../core/models';
 import { STATUS_LABEL, errorMessage } from '../core/util';
+import { AssistantComponent } from './assistant';
 
 @Component({
   selector: 'app-documents',
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink, DatePipe, AssistantComponent],
   template: `
     <section class="dashboard-page">
       <div class="page-heading">
@@ -86,6 +87,19 @@ import { STATUS_LABEL, errorMessage } from '../core/util';
         </article>
       </div>
 
+      @if (processingDocs().length) {
+        <div class="dashboard-status-message">
+          <span class="loading-spinner" aria-hidden="true"></span>
+          <span><strong>{{ processingDocs().length }} {{ processingDocs().length === 1 ? 'edital está sendo analisado' : 'editais estão sendo analisados' }}.</strong> O conteúdo será atualizado automaticamente quando a análise terminar.</span>
+        </div>
+      }
+      @if (failedDocs().length) {
+        <div class="dashboard-status-message dashboard-status-warning">
+          <span aria-hidden="true">!</span>
+          <span><strong>{{ failedDocs().length }} {{ failedDocs().length === 1 ? 'análise precisa' : 'análises precisam' }} de atenção.</strong> Abra o edital para consultar o erro e tentar novamente.</span>
+        </div>
+      }
+
       <div class="dashboard-grid">
         <section class="panel documents-panel">
           <div class="panel-heading">
@@ -130,6 +144,11 @@ import { STATUS_LABEL, errorMessage } from '../core/util';
                     <span class="document-meta">
                       {{ d.page_count ?? '?' }} páginas <span>·</span> adicionado em {{ d.created_at | date: 'dd/MM/yyyy' }}
                     </span>
+                    @if (d.processing_status === 'processing') {
+                      <span class="document-processing-hint"><span class="loading-spinner"></span> Analisando PDF · atualização automática</span>
+                    } @else if (d.processing_status === 'error') {
+                      <span class="document-processing-hint document-processing-error">A análise precisa ser repetida.</span>
+                    }
                   </div>
                   <div class="document-actions">
                     <span class="badge" [class]="'badge badge-' + d.processing_status">{{ label(d.processing_status) }}</span>
@@ -149,22 +168,47 @@ import { STATUS_LABEL, errorMessage } from '../core/util';
         </section>
 
         <aside class="dashboard-aside">
-          <section class="upload-tip-card">
-            <span class="upload-tip-icon" aria-hidden="true">✦</span>
-            <span class="eyebrow">COMECE EM POUCOS PASSOS</span>
-            <h2>Transforme um PDF em um plano claro.</h2>
-            <p>Envie o edital e deixe a análise organizar as informações mais importantes para você.</p>
-            <div class="upload-tip-steps">
-              <span><b>01</b> Envie o arquivo PDF</span>
-              <span><b>02</b> Consulte o resumo e os prazos</span>
-              <span><b>03</b> Tire dúvidas e acompanhe tarefas</span>
+          <section class="panel assistant-panel">
+            <div class="panel-heading">
+              <div>
+                <span class="eyebrow">SEU ASSISTENTE</span>
+                <h2>Pergunte ao seu edital</h2>
+                <p>Respostas baseadas no documento, com indicação das páginas consultadas.</p>
+              </div>
+              <span class="assistant-sparkle" aria-hidden="true">✦</span>
             </div>
-            <button class="btn btn-white" type="button" [disabled]="uploading()" (click)="file.click()">
-              Adicionar um edital
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 12h14M13 6l6 6-6 6"/>
-              </svg>
-            </button>
+
+            @if (completedDocs().length) {
+              <label class="assistant-select-label" for="assistant-document">EDITAL CONSULTADO</label>
+              <select id="assistant-document" class="assistant-select"
+                      [value]="assistantDocId() ?? ''"
+                      (change)="selectAssistantDocument($event)">
+                @for (d of completedDocs(); track d.id) {
+                  <option [value]="d.id">{{ d.title }}</option>
+                }
+              </select>
+
+              @if (assistantDocId(); as activeDocumentId) {
+                <app-assistant [documentId]="activeDocumentId" />
+              }
+            } @else {
+              <div class="assistant-empty">
+                @if (processingDocs().length) {
+                  <span class="assistant-empty-icon"><span class="loading-spinner"></span></span>
+                  <strong>Seu edital está sendo preparado.</strong>
+                  <p>Assim que a análise terminar, você poderá perguntar sobre requisitos, documentos e prazos por aqui.</p>
+                  <small>A tela atualiza automaticamente.</small>
+                } @else if (docs().length) {
+                  <span class="assistant-empty-icon" aria-hidden="true">✧</span>
+                  <strong>Conclua uma análise para conversar.</strong>
+                  <p>Abra um edital com erro para tentar novamente ou aguarde a análise em andamento.</p>
+                } @else {
+                  <span class="assistant-empty-icon" aria-hidden="true">✧</span>
+                  <strong>Seu assistente está esperando o primeiro edital.</strong>
+                  <p>Adicione um PDF. Depois da análise, você poderá conversar com a IA neste espaço.</p>
+                }
+              </div>
+            }
           </section>
 
           <section class="panel deadlines-panel">
@@ -209,6 +253,10 @@ export class DocumentsPage implements OnInit {
 
   protected readonly docs = signal<Doc[]>([]);
   protected readonly summary = signal<DashboardSummary | null>(null);
+  protected readonly completedDocs = computed(() => this.docs().filter((d) => d.processing_status === 'completed'));
+  protected readonly processingDocs = computed(() => this.docs().filter((d) => d.processing_status === 'processing'));
+  protected readonly failedDocs = computed(() => this.docs().filter((d) => d.processing_status === 'error'));
+  protected readonly assistantDocId = signal<string | null>(null);
   protected readonly loading = signal(true);
   protected readonly uploading = signal(false);
   protected readonly error = signal('');
@@ -231,6 +279,11 @@ export class DocumentsPage implements OnInit {
     this.api.listDocuments().subscribe({
       next: (docs) => {
         this.docs.set(docs);
+        const completed = docs.filter((d) => d.processing_status === 'completed');
+        const selected = this.assistantDocId();
+        if (!selected || !completed.some((d) => d.id === selected)) {
+          this.assistantDocId.set(completed[0]?.id ?? null);
+        }
         this.loading.set(false);
       },
       error: (e) => {
@@ -242,6 +295,11 @@ export class DocumentsPage implements OnInit {
       next: (s) => this.summary.set(s),
       error: () => undefined,
     });
+  }
+
+  protected selectAssistantDocument(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    this.assistantDocId.set(select.value || null);
   }
 
   protected upload(input: HTMLInputElement): void {

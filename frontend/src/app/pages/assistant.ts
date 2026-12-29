@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, input, signal } from '@angular/core';
+import { Component, OnChanges, SimpleChanges, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { ApiService } from '../core/api.service';
@@ -17,6 +17,10 @@ const SUGGESTIONS = [
   imports: [FormsModule],
   template: `
     <div class="card">
+      @if (loading()) {
+        <div class="assistant-loading"><span class="loading-spinner"></span> Preparando a conversa…</div>
+      }
+
       @if (!messages().length && !loading()) {
         <p class="muted">
           Pergunte qualquer coisa sobre o edital. Cada resposta mostra as páginas de onde veio. Se a
@@ -77,7 +81,7 @@ const SUGGESTIONS = [
     </div>
   `,
 })
-export class AssistantComponent implements OnInit {
+export class AssistantComponent implements OnChanges {
   readonly documentId = input.required<string>();
 
   private readonly api = inject(ApiService);
@@ -89,8 +93,18 @@ export class AssistantComponent implements OnInit {
   protected readonly error = signal('');
   protected text = '';
 
-  ngOnInit(): void {
+  ngOnChanges(changes: SimpleChanges): void {
+    if (!changes['documentId']) return;
+    this.loadConversation();
+  }
+
+  private loadConversation(): void {
     const id = this.documentId();
+    this.messages.set([]);
+    this.conversationId.set(null);
+    this.loading.set(true);
+    this.sending.set(false);
+    this.error.set('');
 
     this.api.listConversations(id).subscribe({
       next: (list) => {

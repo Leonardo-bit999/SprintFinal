@@ -427,3 +427,53 @@ input:focus, textarea:focus { border-color: #8da6fa; box-shadow: 0 0 0 3px rgba(
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+/* Dashboard: assistente conectado ao chat real do edital */
+.dashboard-grid { grid-template-columns: minmax(0,1.3fr) minmax(315px,.95fr); }
+.dashboard-aside { min-width: 0; }
+.assistant-panel { padding: 21px; }
+.assistant-panel .panel-heading { margin-bottom: 14px; }
+.assistant-sparkle { display: grid; place-items: center; flex: 0 0 35px; width: 35px; height: 35px; border-radius: 11px; color: #4865c5; background: #eff2ff; font-size: 1.1rem; }
+.assistant-select-label { display: block; margin: 0 0 6px; color: #8996ab; font-size: .61rem; font-weight: 800; letter-spacing: .08em; }
+.assistant-select { width: 100%; min-height: 41px; margin-bottom: 13px; padding: 0 11px; border: 1px solid #e2e7f0; border-radius: 9px; color: #3c4d6b; background: #fafbfe; font: inherit; font-size: .75rem; }
+.assistant-panel app-assistant { display: block; }
+.assistant-panel app-assistant > .card { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.assistant-panel .assistant-loading { display: flex; align-items: center; gap: 9px; margin: 5px 0 13px; color: #8793a7; font-size: .72rem; }
+.assistant-panel .suggestions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 13px; }
+.assistant-panel .suggestions .btn { min-height: 41px; padding: 8px 10px; text-align: left; white-space: normal; line-height: 1.35; font-size: .68rem; }
+.assistant-panel .chat { max-height: 350px; overflow-y: auto; padding: 2px 3px 5px 0; }
+.assistant-panel .bubble { max-width: 100%; font-size: .76rem; }
+.assistant-panel .chat-form { align-items: stretch; gap: 7px; }
+.assistant-panel .chat-form input { min-height: 43px; font-size: .74rem; }
+.assistant-panel .chat-form .btn { padding: 0 13px; white-space: nowrap; }
+.assistant-empty { display: flex; flex-direction: column; align-items: center; padding: 26px 12px 20px; text-align: center; }
+.assistant-empty-icon { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 12px; border-radius: 14px; color: #4d6bd0; background: #eff2ff; font-size: 1.25rem; }
+.assistant-empty strong { color: #35445f; font-size: .82rem; }
+.assistant-empty p { max-width: 310px; margin: 7px 0; color: #8995a8; font-size: .72rem; line-height: 1.6; }
+.assistant-empty small { color: #a1aaba; font-size: .66rem; }
+.assistant-empty .loading-spinner { width: 19px; height: 19px; }
+.document-processing-hint { display: flex; align-items: center; gap: 7px; margin-top: 6px; color: #6e82c0; font-size: .65rem; }
+.document-processing-hint .loading-spinner { width: 12px; height: 12px; border-width: 2px; }
+.document-processing-error { color: #b45b60; }
+.dashboard-status-message { display: flex; align-items: center; gap: 11px; margin: -7px 0 19px; padding: 12px 15px; border: 1px solid #e3e9fb; border-radius: 11px; color: #64749a; background: #f6f8ff; font-size: .73rem; line-height: 1.5; }
+.dashboard-status-message strong { color: #4059a2; }
+.dashboard-status-message .loading-spinner { flex: 0 0 16px; width: 16px; height: 16px; border-width: 2px; }
+.dashboard-status-warning { border-color: #f0e3d5; color: #8f7659; background: #fffaf3; }
+.dashboard-status-warning > span:first-child { display: grid; place-items: center; flex: 0 0 19px; width: 19px; height: 19px; border-radius: 50%; color: #a87532; background: #f8eddc; font-weight: 800; }
+.dashboard-status-warning strong { color: #956b31; }
+
+@media (max-width: 1120px) {
+  .dashboard-grid { grid-template-columns: minmax(0,1.15fr) minmax(300px,.9fr); }
+}
+@media (max-width: 860px) {
+  .dashboard-grid { grid-template-columns: 1fr; }
+  .dashboard-aside { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+}
+@media (max-width: 600px) {
+  .assistant-panel { padding: 17px; }
+  .assistant-panel .suggestions { grid-template-columns: 1fr; }
+  .assistant-panel .chat-form { flex-direction: column; }
+  .assistant-panel .chat-form .btn { min-height: 42px; justify-content: center; }
+  .dashboard-status-message { align-items: flex-start; font-size: .68rem; }
+}
