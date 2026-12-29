@@ -14,167 +14,216 @@ type Tab = 'resumo' | 'prazos' | 'checklist' | 'assistente';
   selector: 'app-document-detail',
   imports: [RouterLink, DatePipe, ChecklistComponent, AssistantComponent],
   template: `
-    <p><a routerLink="/">← Meus editais</a></p>
+    <section class="detail-page">
+      <a class="breadcrumb-link" routerLink="/">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m15 18-6-6 6-6M9 12h12"/>
+        </svg>
+        Voltar para meus editais
+      </a>
 
-    @if (doc(); as d) {
-      <div class="row-top" style="margin-bottom: 12px">
-        <div>
-          <h1>{{ analysis()?.document_title || d.title }}</h1>
-          <span class="small muted">
-            {{ d.original_filename }} · {{ d.page_count ?? '?' }} páginas · enviado em
-            {{ d.created_at | date: 'dd/MM/yyyy' }}
+      @if (doc(); as d) {
+        <div class="detail-heading">
+          <div class="detail-title">
+            <span class="eyebrow">VISUALIZAÇÃO DO DOCUMENTO</span>
+            <h1>{{ analysis()?.document_title || d.title }}</h1>
+            <div class="detail-meta">
+              <span>{{ d.original_filename }}</span>
+              <span>{{ d.page_count ?? '?' }} páginas</span>
+              <span>Enviado em {{ d.created_at | date: 'dd/MM/yyyy' }}</span>
+            </div>
+          </div>
+          <span class="badge detail-status" [class]="'badge badge-' + d.processing_status">
+            <span class="status-dot"></span>{{ label(d.processing_status) }}
           </span>
         </div>
-        <span class="badge" [class]="'badge badge-' + d.processing_status">
-          {{ label(d.processing_status) }}
-        </span>
-      </div>
 
-      @if (error()) {
-        <div class="msg msg-error" role="alert">{{ error() }}</div>
-      }
+        @if (error()) {
+          <div class="msg msg-error" role="alert">{{ error() }}</div>
+        }
 
-      @switch (d.processing_status) {
-        @case ('processing') {
-          <div class="card">
-            <h2>Analisando o edital…</h2>
-            <p class="muted">
-              Isso pode levar alguns minutos, principalmente em editais longos. Você pode sair desta
-              página: a análise continua e esta tela atualiza sozinha.
-            </p>
-          </div>
-        }
-        @case ('pending') {
-          <div class="card">
-            <h2>Edital enviado</h2>
-            <p class="muted">A análise ainda não foi iniciada.</p>
-            <button class="btn" type="button" [disabled]="starting()" (click)="start()">
-              Analisar agora
-            </button>
-          </div>
-        }
-        @case ('error') {
-          <div class="card">
-            <h2>A análise falhou</h2>
-            <p class="muted">
-              Pode ter sido um limite temporário da IA ou um PDF sem texto selecionável. Tentar de
-              novo reaproveita o que já foi feito.
-            </p>
-            <button class="btn" type="button" [disabled]="starting()" (click)="start()">
-              Tentar novamente
-            </button>
-          </div>
-        }
-        @case ('completed') {
-          <div class="tabs" role="tablist">
-            @for (t of tabs; track t.id) {
-              <button class="tab" role="tab" type="button" [attr.aria-selected]="tab() === t.id"
-                      (click)="tab.set(t.id)">{{ t.label }}</button>
-            }
-          </div>
-
-          @switch (tab()) {
-            @case ('resumo') {
-              @if (analysis(); as a) {
-                <section class="card">
-                  <h2>Resumo</h2>
-                  <p style="white-space: pre-wrap">{{ a.summary }}</p>
-                  @if (a.objective) {
-                    <h3>Objetivo</h3>
-                    <p>{{ a.objective }}</p>
+        @switch (d.processing_status) {
+          @case ('processing') {
+            <div class="status-panel">
+              <div class="status-panel-icon processing-icon" aria-hidden="true">
+                <span class="loading-spinner"></span>
+              </div>
+              <div>
+                <span class="eyebrow">ANÁLISE EM ANDAMENTO</span>
+                <h2>Estamos organizando seu edital.</h2>
+                <p>Isso pode levar alguns minutos, principalmente em documentos longos. Você pode sair desta página: a análise continua e esta tela atualiza sozinha.</p>
+              </div>
+            </div>
+          }
+          @case ('pending') {
+            <div class="status-panel">
+              <div class="status-panel-icon" aria-hidden="true">↗</div>
+              <div class="status-panel-copy">
+                <span class="eyebrow">ARQUIVO RECEBIDO</span>
+                <h2>Seu edital está pronto para análise.</h2>
+                <p>A análise identifica informações centrais, datas importantes e documentos exigidos.</p>
+                <button class="btn btn-primary" type="button" [disabled]="starting()" (click)="start()">
+                  {{ starting() ? 'Iniciando…' : 'Analisar edital' }}
+                </button>
+              </div>
+            </div>
+          }
+          @case ('error') {
+            <div class="status-panel status-panel-error">
+              <div class="status-panel-icon error-icon" aria-hidden="true">!</div>
+              <div class="status-panel-copy">
+                <span class="eyebrow">PRECISAMOS TENTAR NOVAMENTE</span>
+                <h2>A análise não foi concluída.</h2>
+                <p>Pode ter sido um limite temporário da IA ou um PDF sem texto selecionável. Tentar novamente reaproveita o que já foi feito.</p>
+                <button class="btn btn-primary" type="button" [disabled]="starting()" (click)="start()">
+                  {{ starting() ? 'Tentando…' : 'Tentar novamente' }}
+                </button>
+              </div>
+            </div>
+          }
+          @case ('completed') {
+            <nav class="detail-tabs" role="tablist" aria-label="Seções do edital">
+              @for (t of tabs; track t.id) {
+                <button class="detail-tab" role="tab" type="button" [attr.aria-selected]="tab() === t.id"
+                        (click)="tab.set(t.id)">
+                  @switch (t.id) {
+                    @case ('resumo') { <span aria-hidden="true">▤</span> }
+                    @case ('prazos') { <span aria-hidden="true">◷</span> }
+                    @case ('checklist') { <span aria-hidden="true">☷</span> }
+                    @case ('assistente') { <span aria-hidden="true">✧</span> }
                   }
-                </section>
+                  {{ t.label }}
+                </button>
+              }
+            </nav>
 
-                @if (a.eligibility_criteria.length) {
-                  <section class="card">
-                    <h2>Quem pode participar</h2>
-                    <ul class="bullets">
-                      @for (c of a.eligibility_criteria; track $index) { <li>{{ c }}</li> }
-                    </ul>
-                  </section>
-                }
-
-                @if (a.stages.length) {
-                  <section class="card">
-                    <h2>Etapas</h2>
-                    @for (s of a.stages; track $index) {
-                      <div class="row-item">
-                        <div class="row-top">
-                          <b>{{ s.name }}</b>
-                          @if (s.source_page) { <span class="chip">pág. {{ s.source_page }}</span> }
+            @switch (tab()) {
+              @case ('resumo') {
+                @if (analysis(); as a) {
+                  <div class="detail-content-grid">
+                    <div class="detail-main-column">
+                      <section class="card content-card">
+                        <div class="section-heading">
+                          <span class="section-icon">✦</span>
+                          <div><span class="eyebrow">VISÃO GERAL</span><h2>Resumo do edital</h2></div>
                         </div>
-                        <div class="small">{{ s.description }}</div>
-                        @if (s.deadline) { <div class="small muted">Prazo: {{ s.deadline }}</div> }
-                      </div>
-                    }
-                  </section>
-                }
+                        <p class="summary-copy">{{ a.summary }}</p>
+                        @if (a.objective) {
+                          <div class="objective-box">
+                            <strong>Objetivo do edital</strong>
+                            <p>{{ a.objective }}</p>
+                          </div>
+                        }
+                      </section>
 
-                @if (a.important_information.length) {
-                  <section class="card">
-                    <h2>Pontos de atenção</h2>
-                    <ul class="bullets">
-                      @for (i of a.important_information; track $index) { <li>{{ i }}</li> }
-                    </ul>
-                  </section>
-                }
-              } @else if (!error()) {
-                <p class="muted">Carregando análise…</p>
-              }
-            }
-
-            @case ('prazos') {
-              @if (analysis(); as a) {
-                <section class="card">
-                  <h2>Datas importantes</h2>
-                  @if (!a.important_dates.length) {
-                    <p class="muted">Nenhuma data foi encontrada no edital.</p>
-                  }
-                  @for (x of a.important_dates; track $index) {
-                    <div class="row-item">
-                      <div class="row-top">
-                        <b>{{ x.event }}</b>
-                        @if (x.source_page) { <span class="chip">pág. {{ x.source_page }}</span> }
-                      </div>
-                      <div>{{ x.date || 'Data não informada' }}</div>
-                      @if (x.details) { <div class="small muted">{{ x.details }}</div> }
+                      @if (a.stages.length) {
+                        <section class="card content-card">
+                          <div class="section-heading">
+                            <span class="section-icon section-icon-soft">↗</span>
+                            <div><span class="eyebrow">COMO FUNCIONA</span><h2>Etapas do processo</h2></div>
+                          </div>
+                          <div class="timeline-list">
+                            @for (s of a.stages; track $index) {
+                              <div class="timeline-item">
+                                <span class="timeline-marker">{{ $index + 1 }}</span>
+                                <div class="timeline-body">
+                                  <div class="row-top"><b>{{ s.name }}</b>@if (s.source_page) { <span class="chip">pág. {{ s.source_page }}</span> }</div>
+                                  <p>{{ s.description }}</p>
+                                  @if (s.deadline) { <small>Prazo: {{ s.deadline }}</small> }
+                                </div>
+                              </div>
+                            }
+                          </div>
+                        </section>
+                      }
                     </div>
-                  }
-                </section>
 
-                <section class="card">
-                  <h2>Documentos e requisitos</h2>
-                  @if (!a.required_documents.length) {
-                    <p class="muted">Nenhum item foi encontrado no edital.</p>
-                  }
-                  @for (r of a.required_documents; track $index) {
-                    <div class="row-item">
-                      <div class="row-top">
-                        <span>{{ r.description }}</span>
-                        @if (r.source_page) { <span class="chip">pág. {{ r.source_page }}</span> }
-                      </div>
-                      @if (r.category) { <span class="small muted">{{ r.category }}</span> }
-                    </div>
-                  }
-                </section>
+                    <aside class="detail-side-column">
+                      @if (a.eligibility_criteria.length) {
+                        <section class="card content-card">
+                          <div class="section-heading">
+                            <span class="section-icon section-icon-green">✓</span>
+                            <div><span class="eyebrow">PARTICIPAÇÃO</span><h2>Quem pode participar</h2></div>
+                          </div>
+                          <ul class="bullets eligibility-list">
+                            @for (c of a.eligibility_criteria; track $index) { <li>{{ c }}</li> }
+                          </ul>
+                        </section>
+                      }
+
+                      @if (a.important_information.length) {
+                        <section class="card content-card attention-card">
+                          <div class="section-heading">
+                            <span class="section-icon section-icon-amber">!</span>
+                            <div><span class="eyebrow">LEIA COM ATENÇÃO</span><h2>Pontos importantes</h2></div>
+                          </div>
+                          <ul class="bullets">
+                            @for (i of a.important_information; track $index) { <li>{{ i }}</li> }
+                          </ul>
+                        </section>
+                      }
+                    </aside>
+                  </div>
+                } @else if (!error()) {
+                  <div class="loading-state"><span class="loading-spinner"></span> Carregando análise…</div>
+                }
               }
-            }
 
-            @case ('checklist') {
-              <app-checklist [documentId]="d.id" />
-            }
+              @case ('prazos') {
+                @if (analysis(); as a) {
+                  <div class="detail-content-grid">
+                    <section class="card content-card">
+                      <div class="section-heading">
+                        <span class="section-icon section-icon-amber">◷</span>
+                        <div><span class="eyebrow">CALENDÁRIO</span><h2>Datas importantes</h2></div>
+                      </div>
+                      @if (!a.important_dates.length) {
+                        <p class="muted">Nenhuma data foi encontrada no edital.</p>
+                      }
+                      @for (x of a.important_dates; track $index) {
+                        <div class="row-item">
+                          <div class="row-top"><b>{{ x.event }}</b>@if (x.source_page) { <span class="chip">pág. {{ x.source_page }}</span> }</div>
+                          <div class="deadline-value">{{ x.date || 'Data não informada' }}</div>
+                          @if (x.details) { <div class="small muted">{{ x.details }}</div> }
+                        </div>
+                      }
+                    </section>
 
-            @case ('assistente') {
-              <app-assistant [documentId]="d.id" />
+                    <section class="card content-card">
+                      <div class="section-heading">
+                        <span class="section-icon section-icon-blue">▤</span>
+                        <div><span class="eyebrow">DOCUMENTAÇÃO</span><h2>Documentos exigidos</h2></div>
+                      </div>
+                      @if (!a.required_documents.length) {
+                        <p class="muted">Nenhum documento foi encontrado no edital.</p>
+                      }
+                      @for (r of a.required_documents; track $index) {
+                        <div class="row-item">
+                          <div class="row-top"><span>{{ r.description }}</span>@if (r.source_page) { <span class="chip">pág. {{ r.source_page }}</span> }</div>
+                          @if (r.category) { <span class="small muted">{{ r.category }}</span> }
+                        </div>
+                      }
+                    </section>
+                  </div>
+                }
+              }
+
+              @case ('checklist') {
+                <app-checklist [documentId]="d.id" />
+              }
+
+              @case ('assistente') {
+                <app-assistant [documentId]="d.id" />
+              }
             }
           }
         }
+      } @else if (error()) {
+        <div class="msg msg-error" role="alert">{{ error() }}</div>
+      } @else {
+        <div class="loading-state"><span class="loading-spinner"></span> Carregando edital…</div>
       }
-    } @else if (error()) {
-      <div class="msg msg-error" role="alert">{{ error() }}</div>
-    } @else {
-      <p class="muted">Carregando…</p>
-    }
+    </section>
   `,
 })
 export class DocumentDetailPage implements OnInit {
@@ -186,9 +235,9 @@ export class DocumentDetailPage implements OnInit {
 
   protected readonly tabs: { id: Tab; label: string }[] = [
     { id: 'resumo', label: 'Resumo' },
-    { id: 'prazos', label: 'Prazos' },
+    { id: 'prazos', label: 'Prazos e documentos' },
     { id: 'checklist', label: 'Checklist' },
-    { id: 'assistente', label: 'Assistente' },
+    { id: 'assistente', label: 'Assistente IA' },
   ];
 
   protected readonly doc = signal<Doc | null>(null);
@@ -216,6 +265,7 @@ export class DocumentDetailPage implements OnInit {
         const wasCompleted = this.doc()?.processing_status === 'completed';
         this.doc.set(d);
         if (d.processing_status === 'completed' && !wasCompleted) this.loadAnalysis();
+        if (d.processing_status === 'completed' && !this.analysis()) this.loadAnalysis();
       },
       error: (e) => this.error.set(errorMessage(e, 'Edital não encontrado.')),
     });
