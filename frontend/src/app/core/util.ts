@@ -4,7 +4,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 export function errorMessage(error: unknown, fallback = 'Algo deu errado. Tente novamente.'): string {
   if (error instanceof HttpErrorResponse) {
     if (error.status === 0) {
-      return 'Não consegui falar com o servidor. Ele pode estar acordando; tente de novo em instantes.';
+      return 'Não foi possível concluir a conexão com a API. O Render pode estar iniciando o serviço; se continuar, recarregue a página e confira a configuração CORS do backend.';
     }
     const detail = error.error?.detail;
     if (typeof detail === 'string') return detail;
